@@ -1,6 +1,6 @@
-# StockWise NLG
+# Wizard of The Inventory
 
-StockWise NLG is a Streamlit prototype for small shop owners who want simple inventory forecasting without needing forecasting or data science skills.
+Wizard of The Inventory is a Streamlit prototype for small shop owners who want simple inventory forecasting without needing forecasting or data science skills.
 
 The user uploads sales history, confirms the column mapping, reviews data quality, sets practical inventory rules, then receives graphs, forecast ranges, reorder quantities, and a plain-language NLG report. The app works with deterministic forecasting by default and can optionally use Gemini to polish the generated report or estimate cautious external context growth.
 
@@ -15,7 +15,7 @@ The user uploads sales history, confirms the column mapping, reviews data qualit
 - Forecast uncertainty ranges, not just one forecast line
 - Lead time, pack size, stock-on-order, and budget-aware inventory rules
 - Fast-mover and slow/dead-stock summaries
-- Ask StockWise question answering over computed inventory facts
+- Ask Wizard of The Inventory question answering over computed inventory facts
 - Optional Gemini context-growth estimate from shop location, shop type, product list, and local notes
 - Safety stock and reorder recommendations
 - Interactive sales and forecast charts
@@ -77,7 +77,7 @@ The app also recognises common alternatives such as `product`, `sku`, `quantity`
 
 ## Wide Stock Tables
 
-Some inventory files store products as rows and dates as columns, where each cell is remaining stock. StockWise can convert this format into estimated sales:
+Some inventory files store products as rows and dates as columns, where each cell is remaining stock. Wizard of The Inventory can convert this format into estimated sales:
 
 - stock decreases become estimated units sold
 - stock increases are treated as restock events

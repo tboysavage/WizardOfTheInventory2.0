@@ -51,6 +51,8 @@ from stockwise.nlg import generate_deterministic_report, gemini_report_prompt
 
 APP_DIR = Path(__file__).parent
 SAMPLE_DATA_PATH = APP_DIR / "sample_sales.csv"
+APP_NAME = "Wizard of The Inventory"
+LOGO_PATH = APP_DIR / "assets" / "wizard-logo.jpg"
 
 SHOP_TYPES = (
     "Convenience store",
@@ -71,8 +73,8 @@ ORDER_STYLE_DEFAULTS = {
 
 def configure_page() -> None:
     st.set_page_config(
-        page_title="StockWise NLG",
-        page_icon="SW",
+        page_title=APP_NAME,
+        page_icon=str(LOGO_PATH),
         layout="wide",
         initial_sidebar_state="expanded",
     )
@@ -203,6 +205,16 @@ def configure_page() -> None:
         """,
         unsafe_allow_html=True,
     )
+
+
+def render_brand_header() -> None:
+    logo_col, title_col = st.columns([0.12, 0.88])
+    with logo_col:
+        if LOGO_PATH.exists():
+            st.image(str(LOGO_PATH), width=86)
+    with title_col:
+        st.title(APP_NAME)
+        st.caption("Inventory tracking, sales forecasting, and natural-language stock advice for small shops.")
 
 
 def load_sample_data() -> pd.DataFrame:
@@ -491,8 +503,7 @@ def display_recommendation_table(recommendations: pd.DataFrame, settings: Foreca
 
 def main() -> None:
     configure_page()
-    st.title("StockWise NLG")
-    st.caption("Inventory tracking, sales forecasting, and natural-language stock advice for small shops.")
+    render_brand_header()
 
     with st.sidebar:
         st.header("Gemini")
@@ -525,14 +536,14 @@ def main() -> None:
             '<p class="section-note">Upload a sales CSV from your shop system. The app will ask you to confirm what the columns mean before forecasting.</p>',
             unsafe_allow_html=True,
         )
-        with st.expander("How StockWise works", expanded=uploaded_file is None if "uploaded_file" in locals() else True):
+        with st.expander("How Wizard of The Inventory works", expanded=uploaded_file is None if "uploaded_file" in locals() else True):
             st.markdown(
                 """
                 1. Upload a sales file or stock-level file.
-                2. Confirm what the columns mean. If dates are column headers, StockWise can convert stock decreases into estimated sales.
+                2. Confirm what the columns mean. If dates are column headers, Wizard of The Inventory can convert stock decreases into estimated sales.
                 3. Set practical order rules such as lead time, pack size, and budget.
                 4. Run the analysis to see stock-up priorities, fast movers, slow stock, forecast ranges, and an owner-friendly report.
-                5. Ask StockWise plain-English questions about the computed results.
+                5. Ask Wizard of The Inventory plain-English questions about the computed results.
                 """
             )
         uploaded_file = st.file_uploader("Upload sales CSV", type=["csv"])
@@ -563,7 +574,7 @@ def main() -> None:
             item_column = wide_stock_item_column(raw_data)
             st.info(
                 "This looks like a stock-level table with products as rows and dates as columns. "
-                "StockWise can convert stock decreases into estimated units sold and treat stock increases as restocks."
+                "Wizard of The Inventory can convert stock decreases into estimated units sold and treat stock increases as restocks."
             )
             convert_wide_stock = st.checkbox(
                 "Convert stock-level table into sales time series",
@@ -860,7 +871,7 @@ def main() -> None:
             with st.container(border=True):
                 st.markdown(final_report)
 
-            st.subheader("Ask StockWise")
+            st.subheader("Ask Wizard of The Inventory")
             st.caption("Ask about stock-up priorities, fast movers, dead stock, overstock, risk, or a specific product.")
             question = st.text_input(
                 "Inventory question",
@@ -872,9 +883,9 @@ def main() -> None:
                 disabled=not bool(resolved_key),
                 help="Gemini only receives computed recommendation facts, not the raw CSV.",
             )
-            if st.button("Ask StockWise", disabled=not bool(question.strip())):
+            if st.button("Ask Wizard", disabled=not bool(question.strip())):
                 if ask_with_gemini and resolved_key:
-                    with st.spinner("Asking StockWise..."):
+                    with st.spinner("Asking Wizard of The Inventory..."):
                         answer_text, answer_error = try_generate_with_gemini(
                             ask_stockwise_prompt(question, recommendations, period_sales, settings),
                             resolved_key,
@@ -899,19 +910,19 @@ def main() -> None:
             st.download_button(
                 "Download stock plan CSV",
                 data=csv,
-                file_name="stockwise_forecast.csv",
+                file_name="wizard_inventory_forecast.csv",
                 mime="text/csv",
             )
             st.download_button(
                 "Download period forecast CSV",
                 data=detail_csv,
-                file_name="stockwise_period_forecast.csv",
+                file_name="wizard_inventory_period_forecast.csv",
                 mime="text/csv",
             )
             st.download_button(
                 "Download NLG report",
                 data=deterministic_report,
-                file_name="stockwise_nlg_report.md",
+                file_name="wizard_inventory_nlg_report.md",
                 mime="text/markdown",
             )
 

@@ -116,7 +116,7 @@ def ask_stockwise_prompt(
         "slow_or_dead_stock": dead_stock(velocity, 5).to_dict(orient="records"),
     }
     return f"""
-You are StockWise, a plain-English inventory assistant for a small shop owner.
+You are Wizard of The Inventory, a plain-English inventory assistant for a small shop owner.
 Answer the user's question using only the structured facts below.
 
 Rules:

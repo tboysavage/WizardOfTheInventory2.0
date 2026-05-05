@@ -1,8 +1,8 @@
-# StockWise NLG Developer Plan
+# Wizard of The Inventory Developer Plan
 
 ## 1. Purpose Of This Document
 
-This document is a comprehensive developer and product plan for turning the current StockWise NLG Streamlit prototype into a stronger, more flexible, commercially credible inventory tracking and forecasting system.
+This document is a comprehensive developer and product plan for turning the current Wizard of The Inventory Streamlit prototype into a stronger, more flexible, commercially credible inventory tracking and forecasting system.
 
 The current app is valuable as an assessment prototype because it demonstrates:
 
@@ -37,7 +37,7 @@ Completed:
 - Phase 4: Operational inventory rules for lead time, pack size, stock on order, and order budget.
 - Phase 5: Guided Streamlit workflow replacing the overloaded single-sidebar flow.
 - Phase 6: Action-first deterministic NLG with Gemini polishing kept behind computed facts.
-- Adopted compatible group-prototype ideas: onboarding help, wide stock-table support, fast-mover/dead-stock summaries, friendly inventory pulse text, and Ask StockWise Q&A over computed facts.
+- Adopted compatible group-prototype ideas: onboarding help, wide stock-table support, fast-mover/dead-stock summaries, friendly inventory pulse text, and Ask Wizard of The Inventory Q&A over computed facts.
 
 Still open for a later product-hardening pass:
 
@@ -47,7 +47,7 @@ Still open for a later product-hardening pass:
 
 ## 2. Product Vision
 
-StockWise NLG should help small retailers make better stock decisions without requiring forecasting knowledge, spreadsheet skill, or prompt-writing ability.
+Wizard of The Inventory should help small retailers make better stock decisions without requiring forecasting knowledge, spreadsheet skill, or prompt-writing ability.
 
 The product should let a user upload sales data from any reasonable source, confirm what the data means, and receive:
 
@@ -61,7 +61,7 @@ The product should let a user upload sales data from any reasonable source, conf
 
 The unique selling point should be:
 
-> StockWise gives small shop owners an understandable stock-up plan, not just a forecast chart.
+> Wizard of The Inventory gives small shop owners an understandable stock-up plan, not just a forecast chart.
 
 This distinction matters. Many tools can show historical sales. Some tools can forecast numbers. The product should win by turning those numbers into decisions that a non-technical owner can trust and act on.
 
