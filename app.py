@@ -15,11 +15,8 @@ from stockwise.aggregation import (
     one_year_history_warning,
     validate_frequency_choice,
 )
-from stockwise.assistant import answer_inventory_question, ask_stockwise_prompt
+from stockwise.assistant import ask_stockwise_prompt
 from stockwise.data_import import (
-    FIELD_HELP,
-    FIELD_LABELS,
-    available_column_options,
     clean_sales_data,
     convert_wide_stock_table_to_sales,
     demo_stores,
@@ -27,8 +24,6 @@ from stockwise.data_import import (
     filter_demo_dataset,
     is_demo_weekly_revenue_data,
     is_wide_stock_table,
-    mapping_from_dict,
-    mapping_to_dict,
     read_csv,
     subset_years,
     suggest_column_mapping,
@@ -37,15 +32,17 @@ from stockwise.data_import import (
 from stockwise.data_quality import build_data_quality_report
 from stockwise.gemini_client import (
     context_growth_signature,
+    gemini_column_mapping_prompt,
     gemini_context_growth_prompt,
     gemini_report_signature,
     get_configured_gemini_key,
+    parse_column_mapping_response,
     parse_context_growth_response,
     try_generate_with_gemini,
 )
 from stockwise.insights import inventory_pulse_markdown
 from stockwise.inventory import forecast_inventory
-from stockwise.models import DataIssue, ForecastSettings
+from stockwise.models import ColumnMapping, DataIssue, ForecastSettings
 from stockwise.nlg import generate_deterministic_report, gemini_report_prompt
 
 
@@ -69,6 +66,9 @@ ORDER_STYLE_DEFAULTS = {
     "Balanced": 0.15,
     "Cautious": 0.25,
 }
+
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+WORKFLOW_STEPS = ("1 Data", "2 Setup", "3 Forecast", "4 Report", "5 Export")
 
 
 def configure_page() -> None:
@@ -119,45 +119,66 @@ def configure_page() -> None:
             font-size: 1.55rem;
             font-weight: 750;
         }
-        .stButton > button,
-        .stDownloadButton > button {
-            background-color: #ffffff;
-            border: 1px solid #94a3b8;
+        .stButton button,
+        .stDownloadButton button,
+        button[data-testid^="stBaseButton"] {
+            background-color: #ffffff !important;
+            border: 1px solid #94a3b8 !important;
             color: var(--ink) !important;
             font-weight: 650;
+            box-shadow: none !important;
         }
-        .stButton > button:hover,
-        .stDownloadButton > button:hover {
-            background-color: #ecfdf5;
-            border-color: var(--accent);
-            color: var(--accent-dark) !important;
-        }
-        .stButton > button *,
-        .stDownloadButton > button * {
+        .stButton button *,
+        .stDownloadButton button *,
+        button[data-testid^="stBaseButton"] * {
             color: inherit !important;
         }
-        .stButton > button[kind="primary"],
-        .stDownloadButton > button[kind="primary"] {
+        .stButton button:hover,
+        .stDownloadButton button:hover,
+        button[data-testid^="stBaseButton"]:hover {
+            background-color: #ecfdf5 !important;
+            border-color: var(--accent) !important;
+            color: var(--accent-dark) !important;
+        }
+        .stButton button[kind="primary"],
+        .stDownloadButton button[kind="primary"],
+        button[data-testid="stBaseButton-primary"] {
             background-color: var(--accent) !important;
             border-color: var(--accent) !important;
             color: #ffffff !important;
             font-weight: 700;
         }
-        .stButton > button[kind="primary"]:hover,
-        .stDownloadButton > button[kind="primary"]:hover {
+        .stButton button[kind="primary"]:hover,
+        .stDownloadButton button[kind="primary"]:hover,
+        button[data-testid="stBaseButton-primary"]:hover {
             background-color: var(--accent-dark) !important;
             border-color: var(--accent-dark) !important;
             color: #ffffff !important;
         }
-        .stButton > button:disabled,
-        .stButton > button[disabled],
-        .stDownloadButton > button:disabled,
-        .stDownloadButton > button[disabled] {
+        .stButton button:disabled,
+        .stButton button[disabled],
+        .stDownloadButton button:disabled,
+        .stDownloadButton button[disabled],
+        button[data-testid^="stBaseButton"]:disabled,
+        button[data-testid^="stBaseButton"][disabled] {
             background-color: #e2e8f0 !important;
             border-color: #cbd5e1 !important;
             color: #475569 !important;
             opacity: 1 !important;
             cursor: not-allowed;
+        }
+        button[data-testid="stBaseButton-elementToolbar"],
+        button[data-testid="stNumberInputStepDown"],
+        button[data-testid="stNumberInputStepUp"] {
+            background-color: #f8fafc !important;
+            border: 1px solid #cbd5e1 !important;
+            color: var(--ink) !important;
+        }
+        button[data-testid="stBaseButton-elementToolbar"] svg,
+        button[data-testid="stNumberInputStepDown"] svg,
+        button[data-testid="stNumberInputStepUp"] svg {
+            color: inherit !important;
+            fill: currentColor !important;
         }
         div[data-baseweb="select"] > div,
         div[data-baseweb="input"] > div,
@@ -194,12 +215,59 @@ def configure_page() -> None:
             padding: 12px 14px;
             min-height: 82px;
         }
+        div[class*="st-key-workflow_step_"] button {
+            min-height: 82px;
+            justify-content: flex-start;
+            align-items: flex-start;
+            text-align: left;
+            white-space: normal;
+            line-height: 1.3;
+            padding: 12px 14px;
+            border-radius: 8px;
+        }
+        div[class*="st-key-workflow_step_"] button p {
+            margin: 0;
+            width: 100%;
+            text-align: left;
+        }
+        div[class*="st-key-workflow_step_"] button strong {
+            font-size: 1rem;
+        }
         .step-card strong {
             color: var(--ink);
         }
         .step-card span {
             color: var(--muted);
             font-size: 0.9rem;
+        }
+        .busy-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 999999;
+            background: rgba(15, 23, 42, 0.42);
+            backdrop-filter: grayscale(0.9) blur(1px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: all;
+        }
+        .busy-card {
+            background: #ffffff;
+            color: var(--ink);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 22px 26px;
+            min-width: 280px;
+            box-shadow: 0 18px 60px rgba(15, 23, 42, 0.25);
+            text-align: center;
+            font-weight: 750;
+        }
+        .busy-card span {
+            display: block;
+            margin-top: 8px;
+            color: var(--muted);
+            font-size: 0.92rem;
+            font-weight: 500;
         }
         </style>
         """,
@@ -248,66 +316,153 @@ def apply_chart_theme(fig: go.Figure, height: int) -> go.Figure:
     return fig
 
 
-def render_stepper(active_step: int) -> None:
+def render_workflow_navigation(disabled: bool = False) -> str:
     labels = [
-        ("1. Data", "Upload and map columns"),
-        ("2. Setup", "Choose planning rules"),
-        ("3. Forecast", "Review stock decisions"),
-        ("4. Report", "Read owner-friendly NLG"),
-        ("5. Export", "Download outputs"),
+        (WORKFLOW_STEPS[0], "1. Data", "Upload data"),
+        (WORKFLOW_STEPS[1], "2. Setup", "Choose planning rules"),
+        (WORKFLOW_STEPS[2], "3. Forecast", "Review stock decisions"),
+        (WORKFLOW_STEPS[3], "4. Report", "Read owner-friendly NLG"),
+        (WORKFLOW_STEPS[4], "5. Export", "Download outputs"),
     ]
+    if "active_view" not in st.session_state:
+        st.session_state["active_view"] = WORKFLOW_STEPS[0]
+    if st.session_state["active_view"] not in WORKFLOW_STEPS:
+        st.session_state["active_view"] = WORKFLOW_STEPS[0]
+
+    active_view = st.session_state["active_view"]
     columns = st.columns(len(labels))
-    for index, (title, subtitle) in enumerate(labels, start=1):
-        border = "#0f766e" if index == active_step else "#cbd5e1"
-        columns[index - 1].markdown(
-            f"""
-            <div class="step-card" style="border-color:{border};">
-                <strong>{title}</strong><br>
-                <span>{subtitle}</span>
+    for index, (step, title, subtitle) in enumerate(labels, start=1):
+        button_type = "primary" if step == active_view else "secondary"
+        clicked = columns[index - 1].button(
+            f"**{title}**  \n{subtitle}",
+            key=f"workflow_step_{index}",
+            type=button_type,
+            use_container_width=True,
+            disabled=disabled,
+            help=f"Go to {title}",
+        )
+        if clicked and step != active_view:
+            st.session_state["active_view"] = step
+            st.rerun()
+    return st.session_state["active_view"]
+
+
+def render_busy_overlay(message: str = "Running analysis") -> None:
+    st.markdown(
+        f"""
+        <div class="busy-overlay">
+            <div class="busy-card">
+                {message}
+                <span>Please wait while Wizard of The Inventory prepares the forecast.</span>
             </div>
-            """,
-            unsafe_allow_html=True,
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def clear_analysis_state() -> None:
+    for key in ("analysis_result", "analysis_signature", "gemini_report"):
+        st.session_state.pop(key, None)
+
+
+def data_schema_signature(raw_data: pd.DataFrame, model_name: str) -> str:
+    sample = raw_data.head(8).to_csv(index=False)
+    payload = {
+        "columns": [str(column) for column in raw_data.columns],
+        "dtypes": {str(column): str(dtype) for column, dtype in raw_data.dtypes.items()},
+        "sample": sample,
+        "model": model_name,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def automatic_revenue_strategy(mapping: ColumnMapping) -> str:
+    if mapping.units_sold is None and mapping.sales_value is not None and mapping.unit_price is not None:
+        return "Estimate units from price"
+    return "Forecast revenue only"
+
+
+def auto_map_columns(
+    raw_data: pd.DataFrame,
+    api_key: str | None,
+    model_name: str,
+    use_gemini: bool,
+    allow_fallback: bool,
+) -> tuple[ColumnMapping, str, tuple[str, ...], str]:
+    fallback_mapping = suggest_column_mapping(raw_data)
+    fallback_strategy = automatic_revenue_strategy(fallback_mapping)
+    fallback_summary = ("Used built-in column recognition.",)
+
+    if not use_gemini:
+        return fallback_mapping, fallback_strategy, fallback_summary, "Built-in"
+    if not api_key:
+        if allow_fallback:
+            return fallback_mapping, fallback_strategy, fallback_summary, "Built-in"
+        raise ValueError("Add a Gemini API key so the app can read this uploaded file automatically.")
+
+    signature = data_schema_signature(raw_data, model_name)
+    cached_mapping = st.session_state.get("gemini_column_mapping")
+    if cached_mapping and cached_mapping.get("signature") == signature:
+        return (
+            ColumnMapping(**cached_mapping["mapping"]),
+            cached_mapping["revenue_strategy"],
+            tuple(cached_mapping["summary"]),
+            "Gemini",
         )
 
-
-def render_mapping_controls(raw_data: pd.DataFrame) -> tuple[dict[str, str | None], str]:
-    suggested = suggest_column_mapping(raw_data)
-    current_mapping = mapping_to_dict(suggested)
-    options = available_column_options(raw_data)
-    mapping_values: dict[str, str | None] = {}
-
-    st.markdown("Confirm what each column means. Leave fields as `Not in file` if your CSV does not include them.")
-    required_fields = ("date", "item", "units_sold", "sales_value")
-    optional_fields = ("current_stock", "unit_cost", "unit_price", "category", "supplier", "store")
-
-    for fields in (required_fields, optional_fields):
-        columns = st.columns(2)
-        for index, field in enumerate(fields):
-            default_value = current_mapping[field] or "Not in file"
-            default_index = options.index(default_value) if default_value in options else 0
-            with columns[index % 2]:
-                mapping_values[field] = st.selectbox(
-                    FIELD_LABELS[field],
-                    options,
-                    index=default_index,
-                    help=FIELD_HELP[field],
-                    key=f"mapping_{field}",
-                )
-
-    revenue_strategy = "Forecast revenue only"
-    if mapping_values.get("units_sold") in (None, "Not in file") and mapping_values.get("sales_value") not in (None, "Not in file"):
-        has_price = mapping_values.get("unit_price") not in (None, "Not in file")
-        revenue_options = ["Forecast revenue only"]
-        if has_price:
-            revenue_options.append("Estimate units from price")
-        revenue_strategy = st.radio(
-            "This file appears to use sales value instead of unit counts. How should the app use it?",
-            revenue_options,
-            index=0,
-            help="Use revenue-only for honest value forecasts. Choose unit estimation only when unit price is reliable.",
+    with st.spinner("Reading file columns with Gemini..."):
+        mapping_text, mapping_error = try_generate_with_gemini(
+            gemini_column_mapping_prompt(raw_data),
+            api_key,
+            model_name,
+            temperature=0.0,
         )
 
-    return mapping_values, revenue_strategy
+    if mapping_error:
+        if allow_fallback:
+            st.warning(f"Gemini could not map the columns, so the app used built-in recognition. {mapping_error}")
+            return fallback_mapping, fallback_strategy, fallback_summary, "Built-in"
+        raise ValueError(f"Gemini could not map the columns. {mapping_error}")
+
+    if not mapping_text:
+        if allow_fallback:
+            st.warning("Gemini returned an empty column-mapping response, so the app used built-in recognition.")
+            return fallback_mapping, fallback_strategy, fallback_summary, "Built-in"
+        raise ValueError("Gemini returned an empty column-mapping response.")
+
+    try:
+        mapping, revenue_strategy, summary = parse_column_mapping_response(
+            mapping_text,
+            [str(column) for column in raw_data.columns],
+        )
+    except Exception as exc:
+        if allow_fallback:
+            st.warning(f"Gemini returned a column mapping the app could not use, so built-in recognition was used. {exc}")
+            return fallback_mapping, fallback_strategy, fallback_summary, "Built-in"
+        raise ValueError(f"Gemini returned a column mapping the app could not use. {exc}") from exc
+
+    st.session_state["gemini_column_mapping"] = {
+        "signature": signature,
+        "mapping": mapping.__dict__,
+        "revenue_strategy": revenue_strategy,
+        "summary": summary,
+    }
+    return mapping, revenue_strategy, summary, "Gemini"
+
+
+def mapping_summary(mapping: ColumnMapping) -> str:
+    required = [
+        f"date: {mapping.date or 'not found'}",
+        f"product: {mapping.item or 'not found'}",
+        f"demand: {mapping.units_sold or mapping.sales_value or 'not found'}",
+    ]
+    optional = [
+        f"stock: {mapping.current_stock or 'not found'}",
+        f"price: {mapping.unit_price or 'not found'}",
+        f"cost: {mapping.unit_cost or 'not found'}",
+    ]
+    return "; ".join(required + optional)
 
 
 def render_quality_issue(issue: DataIssue) -> None:
@@ -501,6 +656,29 @@ def display_recommendation_table(recommendations: pd.DataFrame, settings: Foreca
     st.dataframe(display_table, use_container_width=True, hide_index=True)
 
 
+def compute_analysis(
+    filtered_data: pd.DataFrame,
+    settings: ForecastSettings,
+    method_mode: str,
+    quality_report,
+) -> dict[str, object]:
+    period_sales = build_period_sales(filtered_data, settings)
+    history_warning = one_year_history_warning(period_sales, settings)
+    recommendations, forecast_detail = forecast_inventory(period_sales, filtered_data, settings, method_mode)
+    deterministic_report = generate_deterministic_report(recommendations, settings, quality_report)
+    return {
+        "period_sales": period_sales,
+        "history_warning": history_warning,
+        "recommendations": recommendations,
+        "forecast_detail": forecast_detail,
+        "deterministic_report": deterministic_report,
+        "settings": settings,
+        "quality_report": quality_report,
+        "method_mode": method_mode,
+        "filtered_data": filtered_data,
+    }
+
+
 def main() -> None:
     configure_page()
     render_brand_header()
@@ -508,7 +686,7 @@ def main() -> None:
     with st.sidebar:
         st.header("Gemini")
         configured_key, configured_key_source = get_configured_gemini_key()
-        gemini_model = st.text_input("Gemini model", value="gemini-2.5-flash")
+        gemini_model = DEFAULT_GEMINI_MODEL
         pasted_api_key = st.text_input(
             "Gemini API key",
             type="password",
@@ -520,27 +698,24 @@ def main() -> None:
         elif configured_key:
             st.success(f"Gemini API key loaded from {configured_key_source}.")
         else:
-            st.info("Gemini is optional. Paste a key here or set GEMINI_API_KEY in Streamlit secrets.")
-        use_gemini = st.toggle("Use Gemini to polish the final report", value=False)
+            st.warning("Add a Gemini API key to use automatic file reading, context growth, reports, and Q&A.")
+        st.caption(f"Using {gemini_model}.")
         resolved_key = pasted_api_key or configured_key
 
-    tab_data, tab_setup, tab_forecast, tab_report, tab_export = st.tabs(
-        ["1 Data", "2 Setup", "3 Forecast", "4 Report", "5 Export"]
-    )
+    analysis_running = bool(st.session_state.get("analysis_running", False))
+    active_view = render_workflow_navigation(disabled=analysis_running)
 
-    render_stepper(active_step=1)
-
-    with tab_data:
+    if active_view == "1 Data":
         st.subheader("Upload and understand your data")
         st.markdown(
-            '<p class="section-note">Upload a sales CSV from your shop system. The app will ask you to confirm what the columns mean before forecasting.</p>',
+            '<p class="section-note">Upload a sales CSV from your shop system. The app reads the columns automatically before forecasting.</p>',
             unsafe_allow_html=True,
         )
-        with st.expander("How Wizard of The Inventory works", expanded=uploaded_file is None if "uploaded_file" in locals() else True):
+        with st.expander("How Wizard of The Inventory works", expanded=not bool(st.session_state.get("data_state"))):
             st.markdown(
                 """
                 1. Upload a sales file or stock-level file.
-                2. Confirm what the columns mean. If dates are column headers, Wizard of The Inventory can convert stock decreases into estimated sales.
+                2. Wizard of The Inventory reads the file structure automatically. If dates are column headers, it can convert stock decreases into estimated sales.
                 3. Set practical order rules such as lead time, pack size, and budget.
                 4. Run the analysis to see stock-up priorities, fast movers, slow stock, forecast ranges, and an owner-friendly report.
                 5. Ask Wizard of The Inventory plain-English questions about the computed results.
@@ -574,36 +749,75 @@ def main() -> None:
             item_column = wide_stock_item_column(raw_data)
             st.info(
                 "This looks like a stock-level table with products as rows and dates as columns. "
-                "Wizard of The Inventory can convert stock decreases into estimated units sold and treat stock increases as restocks."
+                "Wizard of The Inventory will convert stock decreases into estimated units sold and treat stock increases as restocks."
             )
-            convert_wide_stock = st.checkbox(
-                "Convert stock-level table into sales time series",
-                value=True,
-                help="Use this for files where each date column is remaining stock, not units sold.",
-            )
-            if convert_wide_stock:
-                raw_data, conversion_note = convert_wide_stock_table_to_sales(raw_data, item_column)
-                st.success(conversion_note)
+            raw_data, conversion_note = convert_wide_stock_table_to_sales(raw_data, item_column)
+            st.success(conversion_note)
 
         st.write(f"Rows loaded: **{len(raw_data):,}**")
         with st.expander("Preview raw rows", expanded=False):
             st.dataframe(raw_data.head(50), use_container_width=True)
 
-        st.subheader("Column mapping")
-        mapping_values, revenue_strategy = render_mapping_controls(raw_data)
-        mapping = mapping_from_dict(mapping_values)
+        try:
+            mapping, revenue_strategy, mapping_notes, mapping_source = auto_map_columns(
+                raw_data,
+                resolved_key,
+                gemini_model,
+                use_gemini=uploaded_file is not None,
+                allow_fallback=uploaded_file is None,
+            )
+        except ValueError as exc:
+            st.error(str(exc))
+            st.stop()
         cleaned_data, measure, cleaning_messages = clean_sales_data(raw_data, mapping, revenue_strategy)
         for message in cleaning_messages:
             st.warning(message)
         if cleaned_data is None:
+            st.error(
+                "The app could not understand this file automatically. "
+                "Use a CSV with sale date, product, and either units sold or sales value columns."
+            )
             st.stop()
 
-        st.success(measure.summary)
+        st.success(f"File understood automatically with {mapping_source}: {mapping_summary(mapping)}.")
+        for note in mapping_notes:
+            st.caption(note)
+        st.info(measure.summary)
         with st.expander("Preview cleaned rows", expanded=False):
             st.dataframe(cleaned_data.head(100), use_container_width=True, hide_index=True)
 
-    with tab_setup:
-        render_stepper(active_step=2)
+        cleaned_signature = hashlib.sha256(
+            cleaned_data.to_csv(index=False, date_format="%Y-%m-%d").encode("utf-8")
+        ).hexdigest()
+        if st.session_state.get("data_signature") != cleaned_signature:
+            clear_analysis_state()
+        st.session_state["data_signature"] = cleaned_signature
+        st.session_state["data_state"] = {
+            "cleaned_data": cleaned_data,
+            "mapping": mapping,
+            "measure": measure,
+            "raw_rows": len(raw_data),
+            "mapping_source": mapping_source,
+            "mapping_summary": mapping_summary(mapping),
+        }
+
+        if st.button("Continue to setup", type="primary"):
+            st.session_state["active_view"] = "2 Setup"
+            st.rerun()
+
+    elif active_view == "2 Setup":
+        data_state = st.session_state.get("data_state")
+        if not data_state:
+            st.info("Upload a sales CSV first.")
+            if st.button("Go to data"):
+                st.session_state["active_view"] = "1 Data"
+                st.rerun()
+            st.stop()
+
+        cleaned_data = data_state["cleaned_data"]
+        mapping = data_state["mapping"]
+        measure = data_state["measure"]
+
         st.subheader("Choose the forecast goal")
         setup_col1, setup_col2, setup_col3 = st.columns(3)
         frequency_label = setup_col1.radio("Planning period", ["Monthly", "Weekly"], horizontal=True)
@@ -676,21 +890,8 @@ def main() -> None:
             placeholder="Optional: new competitor nearby, roadworks, supplier issues, campus term dates...",
             height=90,
         )
-        manual_external_percent = st.slider(
-            "Manual external adjustment",
-            min_value=-8,
-            max_value=8,
-            value=0,
-            step=1,
-            help="Fallback when Gemini is not used. Keep at 0 for neutral external conditions.",
-        )
-
-        external_growth_adjustment = manual_external_percent / 100
-        external_factor_summary: tuple[str, ...] = (
-            (f"Manual external adjustment: {manual_external_percent:+.1f}%",)
-            if manual_external_percent
-            else ()
-        )
+        external_growth_adjustment = 0.0
+        external_factor_summary: tuple[str, ...] = ()
 
         item_names = sorted(filtered_data["item"].unique().tolist())
         base_settings = ForecastSettings(
@@ -727,7 +928,7 @@ def main() -> None:
         context_button_col, context_metric_col = st.columns([1, 1])
         with context_button_col:
             if has_context and resolved_key:
-                if st.button("Estimate context growth with Gemini"):
+                if not external_factor_summary:
                     prompt = gemini_context_growth_prompt(
                         shop_location.strip(),
                         shop_type,
@@ -735,8 +936,13 @@ def main() -> None:
                         item_names,
                         base_settings,
                     )
-                    with st.spinner("Estimating context growth..."):
-                        context_text, context_error = try_generate_with_gemini(prompt, resolved_key, gemini_model)
+                    with st.spinner("Gemini is estimating context growth..."):
+                        context_text, context_error = try_generate_with_gemini(
+                            prompt,
+                            resolved_key,
+                            gemini_model,
+                            temperature=0.0,
+                        )
                     if context_error:
                         st.warning(context_error)
                     elif context_text:
@@ -755,7 +961,7 @@ def main() -> None:
             elif has_context:
                 st.info("Add a Gemini API key to estimate external context from location and notes.")
             else:
-                st.caption("Add location or notes to use context growth.")
+                st.caption("Add location or notes for Gemini context growth.")
 
         with context_metric_col:
             st.metric("External growth used", f"{external_growth_adjustment * 100:+.1f}%")
@@ -803,29 +1009,55 @@ def main() -> None:
 
         run_disabled = quality_report.has_errors or bool(frequency_error)
         current_signature = analysis_signature(filtered_data, settings, method_mode)
-        run_clicked = st.button("Run analysis", type="primary", use_container_width=True, disabled=run_disabled)
+        st.session_state["setup_state"] = {
+            "filtered_data": filtered_data,
+            "settings": settings,
+            "quality_report": quality_report,
+            "method_mode": method_mode,
+            "signature": current_signature,
+        }
+
+        run_clicked = st.button(
+            "Run analysis",
+            type="primary",
+            use_container_width=True,
+            disabled=run_disabled or analysis_running,
+        )
         if run_clicked:
+            st.session_state["analysis_running"] = True
+            busy_overlay = st.empty()
+            with busy_overlay:
+                render_busy_overlay()
+            with st.spinner("Running analysis..."):
+                try:
+                    result = compute_analysis(filtered_data, settings, method_mode, quality_report)
+                except Exception as exc:
+                    st.session_state["analysis_running"] = False
+                    busy_overlay.empty()
+                    st.error(f"Analysis failed: {exc}")
+                    st.stop()
+            busy_overlay.empty()
+            result["signature"] = current_signature
+            st.session_state["analysis_result"] = result
             st.session_state["analysis_signature"] = current_signature
+            st.session_state["analysis_running"] = False
+            st.session_state["active_view"] = "3 Forecast"
+            st.rerun()
 
-    analysis_ready = st.session_state.get("analysis_signature") == current_signature
-    if analysis_ready:
-        period_sales = build_period_sales(filtered_data, settings)
-        history_warning = one_year_history_warning(period_sales, settings)
-        recommendations, forecast_detail = forecast_inventory(period_sales, filtered_data, settings, method_mode)
-        deterministic_report = generate_deterministic_report(recommendations, settings, quality_report)
-    else:
-        period_sales = pd.DataFrame()
-        recommendations = pd.DataFrame()
-        forecast_detail = pd.DataFrame()
-        deterministic_report = ""
-        history_warning = None
-
-    with tab_forecast:
-        render_stepper(active_step=3)
+    elif active_view == "3 Forecast":
         st.subheader("Decision dashboard")
-        if not analysis_ready:
+        analysis = st.session_state.get("analysis_result")
+        if not analysis:
             st.info("Complete the setup and click **Run analysis** to generate forecasts and stock decisions.")
+            if st.button("Go to setup"):
+                st.session_state["active_view"] = "2 Setup"
+                st.rerun()
         else:
+            period_sales = analysis["period_sales"]
+            recommendations = analysis["recommendations"]
+            forecast_detail = analysis["forecast_detail"]
+            settings = analysis["settings"]
+            history_warning = analysis["history_warning"]
             if history_warning:
                 st.warning(history_warning)
             with st.container(border=True):
@@ -834,39 +1066,45 @@ def main() -> None:
             st.subheader("Recommended stock plan")
             display_recommendation_table(recommendations, settings)
 
-    with tab_report:
-        render_stepper(active_step=4)
+    elif active_view == "4 Report":
         st.subheader("Owner-friendly NLG report")
-        if not analysis_ready:
+        analysis = st.session_state.get("analysis_result")
+        if not analysis:
             st.info("Run the analysis first to generate the report.")
+            if st.button("Go to setup"):
+                st.session_state["active_view"] = "2 Setup"
+                st.rerun()
         else:
+            period_sales = analysis["period_sales"]
+            recommendations = analysis["recommendations"]
+            deterministic_report = analysis["deterministic_report"]
+            settings = analysis["settings"]
             final_report = deterministic_report
             with st.container(border=True):
                 st.markdown(inventory_pulse_markdown(recommendations, period_sales, settings))
 
-            if use_gemini:
-                if not resolved_key:
-                    st.warning("Add a Gemini API key to generate the LLM-polished report.")
+            if not resolved_key:
+                st.warning("Add a Gemini API key to generate the owner-facing report.")
+            else:
+                signature = gemini_report_signature(recommendations, deterministic_report, settings, gemini_model)
+                cached_report = st.session_state.get("gemini_report")
+                if cached_report and cached_report.get("signature") == signature:
+                    final_report = cached_report["text"]
                 else:
-                    signature = gemini_report_signature(recommendations, deterministic_report, settings, gemini_model)
-                    cached_report = st.session_state.get("gemini_report")
-                    if cached_report and cached_report.get("signature") == signature:
-                        final_report = cached_report["text"]
-                    if st.button("Generate Gemini report"):
-                        with st.spinner("Generating Gemini report..."):
-                            gemini_text, gemini_error = try_generate_with_gemini(
-                                gemini_report_prompt(recommendations, deterministic_report, settings),
-                                resolved_key,
-                                gemini_model,
-                            )
-                        if gemini_error:
-                            st.warning(gemini_error)
-                        elif gemini_text:
-                            st.session_state["gemini_report"] = {
-                                "signature": signature,
-                                "text": gemini_text,
-                            }
-                            final_report = gemini_text
+                    with st.spinner("Gemini is writing the owner-facing report..."):
+                        gemini_text, gemini_error = try_generate_with_gemini(
+                            gemini_report_prompt(recommendations, deterministic_report, settings),
+                            resolved_key,
+                            gemini_model,
+                        )
+                    if gemini_error:
+                        st.warning(gemini_error)
+                    elif gemini_text:
+                        st.session_state["gemini_report"] = {
+                            "signature": signature,
+                            "text": gemini_text,
+                        }
+                        final_report = gemini_text
 
             with st.container(border=True):
                 st.markdown(final_report)
@@ -877,34 +1115,40 @@ def main() -> None:
                 "Inventory question",
                 placeholder="e.g. What is selling fastest? Should I order more Bread Loaf?",
             )
-            ask_with_gemini = st.checkbox(
-                "Use Gemini for this answer",
-                value=False,
-                disabled=not bool(resolved_key),
-                help="Gemini only receives computed recommendation facts, not the raw CSV.",
-            )
-            if st.button("Ask Wizard", disabled=not bool(question.strip())):
-                if ask_with_gemini and resolved_key:
-                    with st.spinner("Asking Wizard of The Inventory..."):
-                        answer_text, answer_error = try_generate_with_gemini(
-                            ask_stockwise_prompt(question, recommendations, period_sales, settings),
-                            resolved_key,
-                            gemini_model,
-                        )
-                    if answer_error:
-                        st.warning(answer_error)
-                        st.markdown(answer_inventory_question(question, recommendations, period_sales, settings))
-                    elif answer_text:
-                        st.markdown(answer_text)
-                else:
-                    st.markdown(answer_inventory_question(question, recommendations, period_sales, settings))
+            if not resolved_key:
+                st.caption("Add a Gemini API key to ask Wizard questions.")
+            if st.button("Ask Wizard", disabled=not bool(question.strip()) or not bool(resolved_key)):
+                with st.spinner("Asking Wizard of The Inventory..."):
+                    answer_text, answer_error = try_generate_with_gemini(
+                        ask_stockwise_prompt(question, recommendations, period_sales, settings),
+                        resolved_key,
+                        gemini_model,
+                    )
+                if answer_error:
+                    st.warning(answer_error)
+                elif answer_text:
+                    st.markdown(answer_text)
 
-    with tab_export:
-        render_stepper(active_step=5)
+    elif active_view == "5 Export":
         st.subheader("Export")
-        if not analysis_ready:
+        analysis = st.session_state.get("analysis_result")
+        if not analysis:
             st.info("Run the analysis first to enable downloads.")
+            if st.button("Go to setup"):
+                st.session_state["active_view"] = "2 Setup"
+                st.rerun()
         else:
+            recommendations = analysis["recommendations"]
+            forecast_detail = analysis["forecast_detail"]
+            deterministic_report = analysis["deterministic_report"]
+            settings = analysis["settings"]
+            signature = gemini_report_signature(recommendations, deterministic_report, settings, gemini_model)
+            cached_report = st.session_state.get("gemini_report")
+            report_text = (
+                cached_report["text"]
+                if cached_report and cached_report.get("signature") == signature
+                else deterministic_report
+            )
             csv = recommendations.to_csv(index=False).encode("utf-8")
             detail_csv = forecast_detail.to_csv(index=False).encode("utf-8")
             st.download_button(
@@ -921,7 +1165,7 @@ def main() -> None:
             )
             st.download_button(
                 "Download NLG report",
-                data=deterministic_report,
+                data=report_text,
                 file_name="wizard_inventory_nlg_report.md",
                 mime="text/markdown",
             )

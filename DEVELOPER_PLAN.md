@@ -12,7 +12,7 @@ The current app is valuable as an assessment prototype because it demonstrates:
 - reorder recommendations
 - dashboard visualisation
 - natural-language generation
-- optional Gemini enhancement
+- automatic Gemini enhancement where an API key is configured
 
 However, the current implementation is still too hard-coded to feel like a real product. This plan identifies the critical issues, explains why they matter, and proposes detailed fixes across product design, frontend workflow, forecasting, data handling, NLG, Gemini usage, architecture, testing, and deployment.
 
@@ -31,7 +31,7 @@ Last updated after the current development pass.
 Completed:
 
 - Phase 0: Stabilise current prototype.
-- Phase 1: Data import wizard and flexible column mapping.
+- Phase 1: Data import wizard and automatic column recognition.
 - Phase 2: Data quality layer.
 - Phase 3: Forecast engine with method backtesting and uncertainty ranges.
 - Phase 4: Operational inventory rules for lead time, pack size, stock on order, and order budget.
@@ -49,7 +49,7 @@ Still open for a later product-hardening pass:
 
 Wizard of The Inventory should help small retailers make better stock decisions without requiring forecasting knowledge, spreadsheet skill, or prompt-writing ability.
 
-The product should let a user upload sales data from any reasonable source, confirm what the data means, and receive:
+The product should let a user upload sales data from any reasonable source, have the system recognise what the data means, and receive:
 
 - a stock-up priority list
 - product-level forecasts
@@ -57,7 +57,7 @@ The product should let a user upload sales data from any reasonable source, conf
 - risk warnings
 - uncertainty notes
 - downloadable reports
-- optional AI-enhanced context from Gemini
+- AI-enhanced context from Gemini
 
 The unique selling point should be:
 
@@ -73,8 +73,8 @@ The current app workflow is:
 2. User uploads a CSV or uses the bundled sample file.
 3. User chooses Monthly or Weekly display period.
 4. User chooses forecast length, recent sales window, and safety stock buffer.
-5. User optionally adds shop location, shop type, and local notes.
-6. User optionally pastes a Gemini API key.
+5. User adds shop location, shop type, and local notes when they want context-aware growth.
+6. User pastes a Gemini API key once; the app then uses Gemini automatically where needed.
 7. If a known demonstration dataset is detected, the app may show dataset-specific import controls.
 8. App cleans the data into `date`, `item`, `units_sold`, `current_stock`, `unit_cost`, and `unit_price`.
 9. User may edit the cleaned table.
@@ -100,7 +100,7 @@ Recommended flow:
 
 2. **Understand Data**
    - App detects columns automatically.
-   - User confirms column meanings through a simple mapping screen.
+   - App recognises column meanings automatically, using Gemini for unfamiliar uploaded files when a key is configured.
    - App asks only the minimum needed questions.
    - App detects whether sales are units, revenue, or both.
 
@@ -412,7 +412,7 @@ Acceptance criteria:
 Current problem:
 
 - Gemini estimates context growth if location or notes are provided.
-- Gemini optionally rewrites the report.
+- Gemini rewrites the owner-facing report automatically when a key is configured.
 - It does not help with data mapping, anomaly explanations, or user-friendly troubleshooting.
 
 Why this matters:
@@ -569,19 +569,17 @@ Fix:
 
 Principle:
 
-Users should choose from visible options instead of remembering technical labels.
+Users should not need to remember or interpret technical labels unless the automatic route fails.
 
 Application:
 
-- Column mapping should show sample values.
+- Column recognition should happen automatically and show a short, plain-English summary of what was detected.
 - Forecast goal should use plain business questions.
 
 Example:
 
 - Instead of asking "Select date column", show:
-  - `Date`: `2025-01-01`, `2025-01-02`
-  - `Qty`: `12`, `15`
-  - "Which column contains sale dates?"
+  - "File understood automatically: date: Date; product: SKU; demand: Qty."
 
 ### 6.3 Default Effect
 

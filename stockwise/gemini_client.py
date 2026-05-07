@@ -9,10 +9,10 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from .models import ForecastSettings
+from .models import ColumnMapping, ForecastSettings
 
-EXTERNAL_GROWTH_MIN_PERCENT = -8.0
-EXTERNAL_GROWTH_MAX_PERCENT = 8.0
+EXTERNAL_GROWTH_MIN_PERCENT = -25.0
+EXTERNAL_GROWTH_MAX_PERCENT = 25.0
 
 
 def clamp_external_growth_percent(value: float) -> float:
@@ -43,6 +43,104 @@ def parse_context_growth_response(text: str) -> tuple[float, tuple[str, ...]]:
     return adjustment_percent / 100, tuple(summary)
 
 
+def dataframe_schema_sample(df: pd.DataFrame, sample_rows: int = 6) -> str:
+    sample = df.head(sample_rows).where(pd.notna(df.head(sample_rows)), None)
+    payload = {
+        "columns": [str(column) for column in df.columns],
+        "dtypes": {str(column): str(dtype) for column, dtype in df.dtypes.items()},
+        "sample_rows": sample.to_dict(orient="records"),
+    }
+    return json.dumps(payload, indent=2, default=str)
+
+
+def gemini_column_mapping_prompt(df: pd.DataFrame) -> str:
+    return f"""
+Map this retail sales CSV schema into the app's canonical inventory fields.
+
+Important rules:
+- Use only exact column names from the provided schema.
+- Use null when a field is not present.
+- date, item, and either units_sold or sales_value are required for forecasting.
+- Prefer units_sold for physical quantities such as units, quantity, count, items sold, or stock sold.
+- Use sales_value for money columns such as revenue, total sales, amount, weekly sales, or turnover.
+- Do not map the same source column to more than one canonical field unless it is truly the only usable option.
+- Return only valid JSON. No markdown.
+
+Canonical fields:
+- date
+- item
+- units_sold
+- sales_value
+- current_stock
+- unit_cost
+- unit_price
+- category
+- supplier
+- store
+
+Revenue strategy:
+- "Forecast revenue only" when no reliable physical unit quantity is present.
+- "Estimate units from price" only when sales_value and unit_price are both present and unit_price appears to be a per-unit selling price.
+
+CSV schema and sample:
+{dataframe_schema_sample(df)}
+
+JSON schema:
+{{
+  "mapping": {{
+    "date": "column name or null",
+    "item": "column name or null",
+    "units_sold": "column name or null",
+    "sales_value": "column name or null",
+    "current_stock": "column name or null",
+    "unit_cost": "column name or null",
+    "unit_price": "column name or null",
+    "category": "column name or null",
+    "supplier": "column name or null",
+    "store": "column name or null"
+  }},
+  "revenue_strategy": "Forecast revenue only" | "Estimate units from price",
+  "confidence": "low" | "medium" | "high",
+  "rationale": ["short reason 1", "short reason 2"]
+}}
+"""
+
+
+def parse_column_mapping_response(
+    text: str,
+    valid_columns: list[str],
+) -> tuple[ColumnMapping, str, tuple[str, ...]]:
+    data = parse_json_object(text)
+    mapping_data = data.get("mapping", {})
+    if not isinstance(mapping_data, dict):
+        raise ValueError("Gemini response did not include a mapping object.")
+
+    valid = {str(column) for column in valid_columns}
+    cleaned: dict[str, str | None] = {}
+    for field in ColumnMapping.__dataclass_fields__:
+        value = mapping_data.get(field)
+        if value in (None, "", "null", "None", "Not in file"):
+            cleaned[field] = None
+        elif str(value) in valid:
+            cleaned[field] = str(value)
+        else:
+            raise ValueError(f"Gemini mapped {field} to an unknown column: {value}")
+
+    strategy = str(data.get("revenue_strategy", "Forecast revenue only")).strip()
+    if strategy not in {"Forecast revenue only", "Estimate units from price"}:
+        strategy = "Forecast revenue only"
+    if not cleaned.get("sales_value") or not cleaned.get("unit_price"):
+        strategy = "Forecast revenue only"
+
+    confidence = str(data.get("confidence", "medium")).strip().lower()
+    rationale = data.get("rationale", [])
+    if isinstance(rationale, str):
+        rationale = [rationale]
+    summary = [f"Gemini mapped the file columns ({confidence} confidence)."]
+    summary.extend(str(item).strip() for item in rationale[:3] if str(item).strip())
+    return ColumnMapping(**cleaned), strategy, tuple(summary)
+
+
 def gemini_context_growth_prompt(
     location: str,
     shop_type: str,
@@ -52,13 +150,16 @@ def gemini_context_growth_prompt(
 ) -> str:
     item_text = ", ".join(items[:20])
     return f"""
-Estimate a cautious external growth adjustment for a small retail inventory forecast.
+Estimate an external demand adjustment for a small retail inventory forecast.
 
 Important limits:
 - Do not claim to use live or current web data.
 - Use general background knowledge, provided location/context, product mix, and common small-business risks.
 - The adjustment represents factors outside the sales CSV, not the sales trend itself.
-- Be conservative. Most cases should be between -4% and +4%.
+- Use a meaningful value when the context is commercially material; do not default to near zero without a reason.
+- Normal background conditions should usually be between -6% and +6%.
+- Clear local opportunities or pressures should usually be between -12% and +12%.
+- Severe disruption or unusually strong opportunity can use -25% to +25%.
 - The absolute maximum allowed range is {EXTERNAL_GROWTH_MIN_PERCENT}% to {EXTERNAL_GROWTH_MAX_PERCENT}%.
 - Return only valid JSON. No markdown.
 
@@ -84,7 +185,12 @@ JSON schema:
 """
 
 
-def try_generate_with_gemini(prompt: str, api_key: str, model_name: str) -> tuple[str | None, str | None]:
+def try_generate_with_gemini(
+    prompt: str,
+    api_key: str,
+    model_name: str,
+    temperature: float = 0.35,
+) -> tuple[str | None, str | None]:
     try:
         from google import genai
         from google.genai import types
@@ -97,7 +203,7 @@ def try_generate_with_gemini(prompt: str, api_key: str, model_name: str) -> tupl
             model=model_name,
             contents=prompt,
             config=types.GenerateContentConfig(
-                temperature=0.35,
+                temperature=temperature,
                 system_instruction=(
                     "You produce concise operational inventory advice for non-technical retail owners."
                 ),

@@ -2,12 +2,12 @@
 
 Wizard of The Inventory is a Streamlit prototype for small shop owners who want simple inventory forecasting without needing forecasting or data science skills.
 
-The user uploads sales history, confirms the column mapping, reviews data quality, sets practical inventory rules, then receives graphs, forecast ranges, reorder quantities, and a plain-language NLG report. The app works with deterministic forecasting by default and can optionally use Gemini to polish the generated report or estimate cautious external context growth.
+The user uploads sales history, the app reads the columns automatically, reviews data quality, sets practical inventory rules, then receives graphs, forecast ranges, reorder quantities, and a plain-language NLG report. Gemini is used automatically for uploaded-file understanding, business-context growth, report wording, and inventory Q&A when an API key is configured.
 
 ## What the Prototype Shows
 
-- CSV upload and editable time-series sales table
-- Flexible column mapping for different CSV exports
+- CSV upload and automatic time-series data understanding
+- Flexible automatic column recognition for different CSV exports
 - Wide stock-table conversion when products are rows and dates are columns
 - Monthly or weekly aggregation from daily or weekly rows
 - Data quality checks before forecasting
@@ -16,11 +16,11 @@ The user uploads sales history, confirms the column mapping, reviews data qualit
 - Lead time, pack size, stock-on-order, and budget-aware inventory rules
 - Fast-mover and slow/dead-stock summaries
 - Ask Wizard of The Inventory question answering over computed inventory facts
-- Optional Gemini context-growth estimate from shop location, shop type, product list, and local notes
+- Gemini context-growth estimate from shop location, shop type, product list, and local notes
 - Safety stock and reorder recommendations
 - Interactive sales and forecast charts
 - Owner-friendly NLG report
-- Optional Gemini report rewriting
+- Gemini report rewriting
 - Downloadable forecast table and report
 
 ## Run Locally
@@ -32,7 +32,7 @@ streamlit run app.py
 
 ## Gemini API Key
 
-Gemini is optional. The prototype works without it, but a key enables context-growth estimation and LLM-polished reports.
+Gemini is the app's LLM layer. Add a key before testing uploaded files, context growth, report generation, or Q&A.
 
 For quick testing, paste the key into the `Gemini API key` field in the app sidebar.
 
@@ -49,7 +49,7 @@ You can also set `GEMINI_API_KEY` as an environment variable. Do not commit a re
 1. Push this folder to a GitHub repository.
 2. Create a new Streamlit app.
 3. Set the main file path to `app.py`.
-4. Add secrets only if you want Gemini report polishing.
+4. Add secrets for Gemini-powered uploaded-file understanding, context growth, reports, and Q&A.
 
 Example Streamlit secret:
 
@@ -65,7 +65,7 @@ Recommended time-series table:
 - `item`: product or SKU name
 - `units_sold`: number of units sold on that date
 
-The app now includes a mapping step, so exact column names are flexible. Weekly display can use daily rows grouped into Monday-to-Sunday totals, or already-weekly rows.
+Exact column names are flexible. The app uses Gemini to map unfamiliar uploaded files automatically, with built-in recognition kept for the bundled sample dataset. Weekly display can use daily rows grouped into Monday-to-Sunday totals, or already-weekly rows.
 
 Optional columns:
 
@@ -73,7 +73,7 @@ Optional columns:
 - `unit_cost`: purchase cost per unit
 - `unit_price`: selling price per unit
 
-The app also recognises common alternatives such as `product`, `sku`, `quantity`, `stock_on_hand`, `price`, `cost`, `revenue`, and `sales_value`. If a file contains revenue instead of physical unit counts, the app forecasts sales value and avoids exact reorder quantities unless unit estimation is explicitly selected.
+The app also recognises common alternatives such as `product`, `sku`, `quantity`, `stock_on_hand`, `price`, `cost`, `revenue`, and `sales_value`. If a file contains revenue instead of physical unit counts, the app forecasts sales value unless reliable unit-price information allows approximate unit estimation.
 
 ## Wide Stock Tables
 
@@ -105,7 +105,7 @@ The prototype demonstrates several NLG bases relevant to the assessment:
 - Document planning: the output is structured into stock-up summary, next actions, money view, data stability, and data note.
 - Microplanning: stock statuses are translated into phrases such as "Urgent stock-up", "Order soon", and "Possible overstock".
 - Realisation: the app generates a readable report for non-technical users.
-- Optional LLM enhancement: Gemini can rewrite the deterministic report while being constrained to the computed figures.
+- LLM enhancement: Gemini rewrites the deterministic report while being constrained to the computed figures.
 
 ## Assessment Files
 

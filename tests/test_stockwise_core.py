@@ -17,6 +17,8 @@ from stockwise.data_import import (
     suggest_column_mapping,
 )
 from stockwise.data_quality import build_data_quality_report
+from stockwise.forecasting import forecast_item
+from stockwise.gemini_client import parse_column_mapping_response, parse_context_growth_response
 from stockwise.inventory import forecast_inventory
 from stockwise.models import ForecastSettings
 from stockwise.nlg import generate_deterministic_report
@@ -168,9 +170,74 @@ def test_inventory_assistant_answers_fast_mover_question() -> None:
     assert "-" in answer
 
 
+def test_context_growth_allows_material_positive_and_negative_adjustments() -> None:
+    positive, _ = parse_context_growth_response('{"adjustment_percent": 40, "confidence": "medium"}')
+    negative, _ = parse_context_growth_response('{"adjustment_percent": -40, "confidence": "medium"}')
+
+    assert positive == 0.25
+    assert negative == -0.25
+
+
+def test_gemini_column_mapping_parser_accepts_only_known_columns() -> None:
+    response = """
+    {
+      "mapping": {
+        "date": "Sale Date",
+        "item": "Product",
+        "units_sold": "Quantity",
+        "sales_value": null,
+        "current_stock": "Stock",
+        "unit_cost": null,
+        "unit_price": "Price",
+        "category": null,
+        "supplier": null,
+        "store": null
+      },
+      "revenue_strategy": "Forecast revenue only",
+      "confidence": "high",
+      "rationale": ["Column names match the expected sales fields."]
+    }
+    """
+    mapping, strategy, summary = parse_column_mapping_response(
+        response,
+        ["Sale Date", "Product", "Quantity", "Stock", "Price"],
+    )
+
+    assert mapping.date == "Sale Date"
+    assert mapping.item == "Product"
+    assert mapping.units_sold == "Quantity"
+    assert strategy == "Forecast revenue only"
+    assert "Gemini mapped" in summary[0]
+
+
+def test_external_growth_materially_changes_forecast() -> None:
+    item_df = pd.DataFrame(
+        {
+            "item": ["Tea"] * 12,
+            "period": pd.date_range("2025-01-01", periods=12, freq="MS"),
+            "units_sold": [100] * 12,
+        }
+    )
+    settings = ForecastSettings(
+        frequency_label="Monthly",
+        date_frequency="MS",
+        horizon=1,
+        moving_average_window=3,
+        safety_stock_percent=0.15,
+        external_growth_adjustment=0.25,
+    )
+
+    result = forecast_item("Tea", item_df, settings, "Conservative")
+
+    assert round(float(result.forecast[0])) == 125
+
+
 if __name__ == "__main__":
     test_sample_sales_end_to_end()
     test_weekly_input_is_not_dropped_as_incomplete_daily_rows()
     test_revenue_only_data_blocks_reorder_quantities()
     test_wide_stock_table_converts_stock_depletion_to_sales()
     test_inventory_assistant_answers_fast_mover_question()
+    test_context_growth_allows_material_positive_and_negative_adjustments()
+    test_gemini_column_mapping_parser_accepts_only_known_columns()
+    test_external_growth_materially_changes_forecast()

@@ -15,6 +15,9 @@ FORECAST_METHODS = (
     "Trend-adjusted comparable period",
 )
 
+TOTAL_GROWTH_MIN = -0.45
+TOTAL_GROWTH_MAX = 0.45
+
 
 @dataclass(frozen=True)
 class ItemForecastResult:
@@ -223,7 +226,7 @@ def forecast_item(
     sales_growth = estimate_period_growth(values)
     external_growth = settings.external_growth_adjustment
     method_growth = sales_growth if method != "Trend-adjusted comparable period" else 0.0
-    total_growth = float(np.clip(method_growth + external_growth, -0.30, 0.30))
+    total_growth = float(np.clip(method_growth + external_growth, TOTAL_GROWTH_MIN, TOTAL_GROWTH_MAX))
     forecast = np.maximum(0, base_forecast * (1 + total_growth))
 
     recent = _recent_values(values, settings.moving_average_window)

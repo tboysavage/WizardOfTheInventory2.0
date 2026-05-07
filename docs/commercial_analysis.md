@@ -15,13 +15,13 @@ The product workflow is deliberately simple. The owner uploads a one-year CSV ex
 
 The natural-language generation (NLG) component is central to the system. A typical inventory dashboard might show graphs, but a small shop owner may still need to infer what action to take. Wizard of The Inventory performs the content selection and document planning step for them. It chooses the most important products, names the risks, explains data stability, and translates numeric results into operational recommendations such as "order 185 units of Bread Loaf first" or "Tea Bags 80s may be overstocked for the next three months." This is the value-added layer: the system is not simply a charting tool; it is a decision explanation tool.
 
-The prototype demonstrates two NLG modes. The default mode is deterministic and auditable: the system calculates forecasts, applies safety stock, classifies product status, and generates a structured report from templates. This is important for trust because the report is grounded in numbers the user can inspect. The optional Gemini mode then rewrites the deterministic report into a more polished owner-facing style. This design keeps the LLM constrained. Gemini is used for language quality, tone, and clarity, not for inventing forecasts. The system therefore gets the benefit of a modern LLM while reducing hallucination risk.
+The prototype combines deterministic calculation with automatic Gemini-supported NLG. The system calculates forecasts, applies safety stock, classifies product status, and generates a structured base report from computed data. Gemini is then used automatically, when an API key is configured, to map unfamiliar uploaded files, estimate business-context growth, rewrite the owner-facing report, and answer inventory questions from computed facts. This keeps the LLM constrained: Gemini improves language, context interpretation, and usability, but it does not invent forecasts or hidden stock figures.
 
 The unique selling point is "forecasting that speaks shop-owner language." Large retail systems often focus on POS, payments, ecommerce, and complex inventory workflows. Chatbots such as Gemini or ChatGPT can explain a spreadsheet if the user writes a good prompt, but they do not automatically clean the data, run consistent forecasting logic, calculate reorder quantities, generate charts, or preserve a repeatable workflow. Wizard of The Inventory packages these steps into a single guided experience for the owner.
 
 From an NLG perspective, the product is also a useful example because the generated text has a clear business purpose. The system does not generate open-ended prose; it generates decision support. The pipeline starts with signal detection: recent sales level, trend, current stock, safety stock, projected revenue, and data stability. It then performs content determination by choosing which items deserve attention. For example, the report does not list every historical sale; it selects urgent reorder items, rising demand items, and possible overstock. The document planning stage gives the owner a predictable structure: stock-up summary, next actions, money view, data stability, and data note. Microplanning turns product statuses into phrases that carry business meaning, such as "Order soon" or "Possible overstock." Surface realisation then produces complete sentences that are short, direct, and action-oriented.
 
-This design matters commercially because trust is a major barrier for AI tools in small businesses. If a shop owner sees a generic LLM paragraph with no link to the underlying figures, they may not know whether to act on it. Wizard of The Inventory keeps the language grounded in a table that the owner can inspect and download. The optional Gemini step is therefore framed as report polishing, not hidden decision-making. In a production version, the app should show "why this was recommended" for each product: forecast demand, stock on hand, safety buffer, and final order quantity. That explanation layer is part of the product, not just a technical detail.
+This design matters commercially because trust is a major barrier for AI tools in small businesses. If a shop owner sees a generic LLM paragraph with no link to the underlying figures, they may not know whether to act on it. Wizard of The Inventory keeps the language grounded in a table that the owner can inspect and download. Gemini is therefore framed as a constrained assistant around calculated facts, not hidden decision-making. In a production version, the app should show "why this was recommended" for each product: forecast demand, stock on hand, safety buffer, and final order quantity. That explanation layer is part of the product, not just a technical detail.
 
 The first commercial version would focus on a narrow, practical job: monthly stock planning. The owner would update the sales CSV once a week or month, then review the forecast before placing supplier orders. The system would not try to replace a full POS platform at launch. It would instead be an affordable forecasting and explanation layer that can sit on top of whatever tool the shop already uses. That makes adoption easier because the owner does not need to migrate their payment system, product catalogue, or accounting records.
 
@@ -74,7 +74,7 @@ Wizard of The Inventory's differentiation is therefore:
 
 ## 4. Cost and ROI
 
-The prototype can be built cheaply because it uses Streamlit, pandas, Plotly, and optional Gemini API access. A production product would still need more engineering than the prototype. It would need authentication, data storage, account management, billing, audit logs, error handling, data privacy controls, automated tests, deployment automation, monitoring, and probably integrations with POS export formats.
+The prototype can be built cheaply because it uses Streamlit, pandas, Plotly, and Gemini API access. A production product would still need more engineering than the prototype. It would need authentication, data storage, account management, billing, audit logs, error handling, data privacy controls, automated tests, deployment automation, monitoring, and probably integrations with POS export formats.
 
 An MVP build estimate:
 
@@ -113,7 +113,7 @@ Mitigations:
 - Keep the deterministic forecast visible and downloadable.
 - Show data stability labels and data warnings.
 - Start with CSV upload, then add integrations only for the most requested systems.
-- Use Gemini as an optional language layer and never as the only calculation engine.
+- Use Gemini as the automatic language and context layer, but never as the only calculation engine.
 - Offer a free tier or free trial to reduce adoption friction.
 
 ## 5. Summary and Future Expansion
